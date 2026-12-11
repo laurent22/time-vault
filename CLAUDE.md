@@ -265,6 +265,19 @@ false failure.
 `test/layout-probe.js` dumps rendered geometry so layout can be checked
 without a screenshot.
 
+**`saveItem` had to learn to re-sort.** `addEvent`, `addProject` and
+`addPossibleTask` each sort the collection after pushing, but an *edit* goes
+through `EventDatabase.saveItem`, which wrote the row and fired the change
+notification without sorting. So changing an event's date rewrote the row in
+place and left it where it was in the list — the text updated, because the
+list is redrawn from the same object, but the position didn't. Renaming a
+project or a task had the same flaw.
+
+Note that `saveItem` only persists and notifies: membership in
+`gDatabase.events` comes from `addEvent`, which is why
+`MainWindow.toggleEventTimer` calls `save()` *and then* `addEvent()`. A test
+that only calls `save()` creates an event the collection never sees.
+
 **The widget's clock is an animation, so background throttling stops it.**
 Every Konfabulator `Timer` is backed by `requestAnimationFrame`
 (`shim/system.js`), including the one-second tick that recomputes the elapsed

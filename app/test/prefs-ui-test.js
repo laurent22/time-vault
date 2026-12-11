@@ -149,6 +149,61 @@ puCheck('text measurements are independent of zoom', () => {
 	}
 });
 
+puCheck('editing an event date reorders the list', () => {
+	// saveItem wrote the row and notified, but never re-sorted — only the
+	// add* methods did. So changing an event's date left it where it was in
+	// the collection: the row's text updated, because it is the same object,
+	// but it stayed in its old position in the list.
+	if (typeof gDatabase === 'undefined') return 'no database';
+
+	const project = gDatabase.getDefaultProject();
+	if (!project) return 'no default project';
+
+	const made = [];
+	const at = (day) => {
+		const e = gDatabase.createEvent();
+		e.projectID = project.id;
+		e.startDate = new Date(2019, 5, day, 9, 0, 0);
+		e.endDate = new Date(2019, 5, day, 10, 0, 0);
+		e.save();
+		// save() persists and notifies; membership in gDatabase.events comes
+		// from addEvent, which is how MainWindow.toggleEventTimer does it.
+		gDatabase.addEvent(e);
+		made.push(e);
+		return e;
+	};
+
+	try {
+		// Deliberately not in order, so the sort has something to do.
+		const second = at(12);
+		at(10);
+		at(14);
+
+		const datesOf = () => gDatabase.events
+			.filter((e) => made.indexOf(e) !== -1)
+			.map((e) => e.startDate.getDate());
+
+		const sortedBefore = datesOf();
+		if (String(sortedBefore) !== '10,12,14') {
+			return `the collection was not sorted to begin with: ${sortedBefore}`;
+		}
+
+		// Move the 12th back to the 9th; it must become the earliest.
+		second.startDate = new Date(2019, 5, 9, 9, 0, 0);
+		second.endDate = new Date(2019, 5, 9, 10, 0, 0);
+		second.save();
+
+		const after = datesOf();
+		if (String(after) !== '9,10,14') {
+			return `expected 9,10,14 after the edit, got ${after}`;
+		}
+	} finally {
+		for (const e of made) {
+			try { e.dispose(); } catch (_) { /* best effort */ }
+		}
+	}
+});
+
 puCheck('a resize drag tracks the mouse at every zoom level', () => {
 	// The widget adds a raw screen delta straight onto its width, which is
 	// in unscaled stage coordinates. Konfabulator had no zoom so the two

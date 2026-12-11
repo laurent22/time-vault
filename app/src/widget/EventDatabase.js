@@ -707,18 +707,28 @@ EventDatabase.prototype.saveItem = function(iItem) {
 			if (iItem.id == undefined) iItem.id = this.db.getLastInsertRowID();
 			
 			
+			// Re-sort before notifying. addEvent/addProject/addPossibleTask
+			// each sort after pushing, but an *edit* came through here and
+			// didn't, so the collection kept the order it had when the item was
+			// loaded. Changing an event's date rewrote the row in place and
+			// left it where it was in the list — the text updated, because it
+			// is the same object, but the position didn't. The same applied to
+			// renaming a project or a task.
 			if (iItem instanceof Project) {
-				
+
+				this.sortProjects();
 				this.onProjectCollectionChanged(this, { projects:[iItem] });
-				
+
 			} else if (iItem instanceof ProjectEvent) {
-				
+
+				this.sortEvents();
 				this.onEventCollectionChanged(this, { events:[iItem] });
-				
+
 			} else if (iItem instanceof ProjectPossibleTask) {
-				
-				this.onPossibleTaskCollectionChanged(this, { possibleTasks:[iItem] });			
-			
+
+				this.sortPossibleTasks();
+				this.onPossibleTaskCollectionChanged(this, { possibleTasks:[iItem] });
+
 			}
 			
 		}
