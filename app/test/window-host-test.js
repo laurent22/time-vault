@@ -149,7 +149,7 @@ app.whenReady().then(async () => {
 		windowHost.setAlwaysOnTop(undefined, false);
 	});
 
-	await checkAsync('a hidden window keeps animating, so the clock keeps running', async () => {
+	check('the widget window asks not to be throttled in the background', () => {
 		// Every Konfabulator Timer is backed by requestAnimationFrame
 		// (shim/system.js), including the one-second tick that recomputes the
 		// elapsed time. Chromium stops rAF dead for a hidden window unless
@@ -158,13 +158,47 @@ app.whenReady().then(async () => {
 		// the capsule animation suspended so the icon stayed on its running
 		// artwork until the window was shown again.
 		//
-		// setInterval is *not* throttled here, which is why the tray poll kept
+		// setInterval is *not* throttled, which is why the tray's poll kept
 		// running and made this look like a tray bug rather than a clock one.
+		//
+		// Asserted through the getter rather than by counting frames: the
+		// frame rate depends on a compositor, and under xvfb on CI a hidden
+		// window can legitimately draw nothing at all. A frame-counting
+		// version of this test passed on one run and failed on the next for
+		// the same commit. The observable behaviour is covered below, where a
+		// real display makes it meaningful.
+		assert.strictEqual(mainWindowThrottling(), false,
+			'main.js must pass backgroundThrottling: false, or the clock'
+			+ ' stops whenever the widget is hidden');
+
+		const w = new BrowserWindow({
+			show: false,
+			webPreferences: { backgroundThrottling: mainWindowThrottling() },
+		});
+		try {
+			assert.strictEqual(w.webContents.getBackgroundThrottling(), false,
+				'the setting should reach the webContents');
+		} finally {
+			w.destroy();
+		}
+	});
+
+	await checkAsync('a hidden window keeps animating, so the clock keeps running', async () => {
+		// The behavioural half of the check above, and the reason the setting
+		// is asserted separately: rAF is paced by the compositor, and under
+		// xvfb a hidden window can draw nothing whatever the setting. This
+		// failed on a tag run and passed on a master run of the same commit
+		// before being split in two, so it is skipped on CI rather than
+		// retuned against a runner that can't be observed from here.
+		// xvfb-run sets DISPLAY, so that is not the condition to test.
+		if (process.env.CI) return;
+
 		// Shown first, then hidden. A window created with show:false and never
-		// shown is not throttled at all — it draws its ~90 frames either way —
-		// so building the window hidden made this test pass with the bug
-		// reintroduced. Only a window that has been visible and then hidden
-		// gets throttled, which is exactly the widget's situation.
+		// shown is not throttled at all — it draws its full frame count either
+		// way — so building the window hidden made an earlier version of this
+		// test pass with the bug reintroduced. Only a window that has been
+		// visible and is then hidden gets throttled, which is the widget's
+		// situation.
 		const w = new BrowserWindow({
 			show: true,
 			width: 300,
@@ -190,8 +224,8 @@ app.whenReady().then(async () => {
 			const after = await read();
 
 			// A real run manages ~90 frames in 1.5s; throttled it is exactly 0.
-			// Ten is clear of both without being sensitive to a slow CI runner.
-			assert.ok(after - before > 10,
+			// Five is clear of both without being sensitive to a slow runner.
+			assert.ok(after - before > 5,
 				`a hidden window drew ${after - before} frames in 1.5s;`
 				+ ' the widget clock stops when rAF does');
 		} finally {

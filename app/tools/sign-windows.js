@@ -46,10 +46,22 @@ async function downloadSignTool(root) {
 	const zipPath = path.join(downloadDir, 'codeSignTool.zip');
 	fs.writeFileSync(zipPath, Buffer.from(await response.arrayBuffer()));
 
-	execSync(
-		`powershell -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${extractDir}' -Force"`,
-		{ stdio: 'inherit' },
-	);
+	// bsdtar, shipped with Windows since 1803, rather than Expand-Archive.
+	// PowerShell 7's Microsoft.PowerShell.Archive on the windows-2025 image
+	// calls ZipFileExtensions::ExtractToDirectory with three arguments and
+	// there is no such overload, so it dies with "Cannot find an overload for
+	// ExtractToDirectory and the argument count: 3". The extraction then
+	// silently produced nothing and signing failed one line later with
+	// "'CodeSignTool.bat' is not recognized", which reads like a PATH problem
+	// rather than a failed unzip.
+	execSync(`tar -xf "${zipPath}" -C "${extractDir}"`, { stdio: 'inherit' });
+
+	// Fail here rather than letting the signing command report a missing
+	// executable: the cause is the extraction, and the error should say so.
+	if (!fs.existsSync(path.join(extractDir, SIGN_TOOL))) {
+		throw new Error(`[sign] ${SIGN_TOOL} is missing after extracting ${zipPath}`
+			+ ` — contents: ${fs.readdirSync(extractDir).join(', ') || '(empty)'}`);
+	}
 
 	return extractDir;
 }
