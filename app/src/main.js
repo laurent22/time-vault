@@ -76,6 +76,20 @@ function createWindow() {
 			preload: path.join(__dirname, 'preload.js'),
 			contextIsolation: true,
 			nodeIntegration: false,
+			// The widget's clock is an animation. Every Konfabulator Timer is
+			// backed by requestAnimationFrame (shim/system.js), including the
+			// one-second tick that recomputes the elapsed time, and Chromium
+			// stops rAF entirely for a hidden or fully occluded window —
+			// measured at +0 frames over five seconds, while setInterval kept
+			// running normally.
+			//
+			// So with the widget hidden the time froze: the tray menu polls
+			// on a setInterval and kept reading the same stale value, and
+			// clicking "Stop timer" left the capsule animation suspended
+			// mid-flight, so the icon stayed on its running artwork until the
+			// window was shown again and rAF resumed. The stop itself had
+			// happened — only the drawing was stalled.
+			backgroundThrottling: false,
 		},
 	});
 

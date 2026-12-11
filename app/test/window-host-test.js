@@ -20,9 +20,29 @@ function check(name, fn) {
 	}
 }
 
+async function checkAsync(name, fn) {
+	try {
+		await fn();
+		results.push({ name, ok: true });
+	} catch (e) {
+		results.push({ name, ok: false, msg: e.message });
+	}
+}
+
 app.on('window-all-closed', () => {});
 
-app.whenReady().then(() => {
+// Read back what main.js actually asks for, rather than hardcoding the value
+// the test wants: requiring main.js would create the real window, so this
+// greps the source. Deleting the setting therefore fails the test below
+// instead of silently leaving it asserting against its own constant.
+function mainWindowThrottling() {
+	const src = require('node:fs').readFileSync(
+		require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8');
+	const m = src.match(/^\s*backgroundThrottling:\s*(true|false)\s*,/m);
+	return m ? m[1] === 'true' : true;
+}
+
+app.whenReady().then(async () => {
 	const makeWindow = () => new BrowserWindow({
 		show: false,
 		frame: false,
@@ -127,6 +147,56 @@ app.whenReady().then(() => {
 		windowHost.setAlwaysOnTop(w, true);
 		windowHost.setAlwaysOnTop(null, true);
 		windowHost.setAlwaysOnTop(undefined, false);
+	});
+
+	await checkAsync('a hidden window keeps animating, so the clock keeps running', async () => {
+		// Every Konfabulator Timer is backed by requestAnimationFrame
+		// (shim/system.js), including the one-second tick that recomputes the
+		// elapsed time. Chromium stops rAF dead for a hidden window unless
+		// backgroundThrottling is off — and then the displayed time froze, the
+		// tray menu kept reading the stale value, and a "Stop timer" click left
+		// the capsule animation suspended so the icon stayed on its running
+		// artwork until the window was shown again.
+		//
+		// setInterval is *not* throttled here, which is why the tray poll kept
+		// running and made this look like a tray bug rather than a clock one.
+		// Shown first, then hidden. A window created with show:false and never
+		// shown is not throttled at all — it draws its ~90 frames either way —
+		// so building the window hidden made this test pass with the bug
+		// reintroduced. Only a window that has been visible and then hidden
+		// gets throttled, which is exactly the widget's situation.
+		const w = new BrowserWindow({
+			show: true,
+			width: 300,
+			height: 200,
+			webPreferences: {
+				nodeIntegration: true,
+				contextIsolation: false,
+				backgroundThrottling: mainWindowThrottling(),
+			},
+		});
+
+		try {
+			await w.loadURL('data:text/html,' + encodeURIComponent(
+				'<script>window.ticks=0;'
+				+ '(function f(){window.ticks++;requestAnimationFrame(f);})();</script>'));
+
+			await new Promise((r) => setTimeout(r, 500));
+			w.hide();
+
+			const read = () => w.webContents.executeJavaScript('window.ticks');
+			const before = await read();
+			await new Promise((r) => setTimeout(r, 1500));
+			const after = await read();
+
+			// A real run manages ~90 frames in 1.5s; throttled it is exactly 0.
+			// Ten is clear of both without being sensitive to a slow CI runner.
+			assert.ok(after - before > 10,
+				`a hidden window drew ${after - before} frames in 1.5s;`
+				+ ' the widget clock stops when rAF does');
+		} finally {
+			w.destroy();
+		}
 	});
 
 	let failed = 0;

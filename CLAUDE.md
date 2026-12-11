@@ -265,6 +265,28 @@ false failure.
 `test/layout-probe.js` dumps rendered geometry so layout can be checked
 without a screenshot.
 
+**The widget's clock is an animation, so background throttling stops it.**
+Every Konfabulator `Timer` is backed by `requestAnimationFrame`
+(`shim/system.js`), including the one-second tick that recomputes the elapsed
+time. Chromium stops rAF dead for a hidden or fully occluded window, so with
+`backgroundThrottling` at its default the displayed time froze whenever the
+widget wasn't visible. `main.js` sets `backgroundThrottling: false`.
+
+The symptoms all pointed at the tray, which is where the time is read while
+the window is hidden: the menu showed a stale time, and "Stop timer" left the
+icon on its running artwork with the menu still offering "Stop" — then the
+stop animation played and the icon went grey the moment the window was shown.
+Nothing was wrong with the tray. `setInterval` is *not* throttled (measured:
+`+5` ticks over 5s hidden, against `+0` rAF frames), so the tray's poll kept
+running and kept reading values that no longer changed. The stop itself had
+already happened — `toggleEventTimer` saves the event after `openCapsule`
+returns, unconditionally — only the drawing was suspended.
+
+A trap when testing this: a `BrowserWindow` created with `show: false` and
+**never shown** is not throttled at all, and draws its full frame count either
+way. Only a window that has been visible and is then hidden gets throttled.
+A test built on a never-shown window passes with the bug reintroduced.
+
 **Always on top needs a window level, not just the flag.** On macOS plain
 `setAlwaysOnTop(true)` uses the `'floating'` level, which keeps the window
 above its own app's windows but *below* another application's active window —
